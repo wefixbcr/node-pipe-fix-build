@@ -1,0 +1,11 @@
+parallel/test-child-process-dgram-reuseport
+parallel/test-child-process-fork-dgram
+parallel/test-child-process-net-reuseport
+parallel/test-child-process-pipe-dataflow
+parallel/test-child-process-prototype-tampering
+parallel/test-child-process-stdio-reuse-readable-stdio
+parallel/test-net-pipe-with-long-path
+parallel/test-pipe-abstract-socket
+parallel/test-pipe-abstract-socket-http
+parallel/test-pipe-writev
+sequential/test-child-process-emfile
