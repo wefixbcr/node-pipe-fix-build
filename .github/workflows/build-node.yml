@@ -1,0 +1,94 @@
+# Builds Node 24.22.3 with one official libuv change. Public code only. No secrets.
+name: build-node-24.22.3-appcontainer-fix
+
+on:
+  workflow_dispatch: {}   # only a person can start it
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-node
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: clean build ${{ matrix.copy }}
+    # Free standard computers exist only for public repositories. A private one is refused before any computer starts.
+    if: github.event.repository.private == false && github.run_attempt == 1
+    runs-on: windows-2022   # standard computer; GitHub updates the image, its version is recorded
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [one, two]    # two separate fresh computers
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Get the recipe
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test
+        run: ./build.ps1 -Work C:\nb -Out "$env:GITHUB_WORKSPACE\out" -Copy ${{ matrix.copy }}
+      - name: Keep logs for finding problems (never contains a program)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DIAGNOSTIC-LOGS-NOT-ACCEPTED-${{ matrix.copy }}
+          path: |
+            out/evidence
+            out/logs
+            !out/**/*.exe
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Pass the unaccepted build to the final check
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: UNACCEPTED-${{ matrix.copy }}
+          path: |
+            out/candidate
+            out/evidence
+          if-no-files-found: error
+          retention-days: 7
+
+  accept:
+    name: final check
+    needs: build            # runs only when both builds passed
+    if: success() && github.event.repository.private == false
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Get the recipe
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get build one
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: UNACCEPTED-one
+          path: in/one
+      - name: Get build two
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: UNACCEPTED-two
+          path: in/two
+      - name: Decide
+        run: |
+          python -I -B -c "import sys,runpy; sys.path.insert(0,'.'); sys.argv=['accept.py','in/one','in/two','accepted']; runpy.run_path('accept.py',run_name='__main__')"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "NOT ACCEPTED, code $code" }
+          if (-not (Test-Path accepted\acceptance-manifest.json)) { throw 'NOT ACCEPTED, no manifest' }
+      - name: Publish the accepted result
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ACCEPTED-node-24.22.3-candidate
+          path: accepted
+          if-no-files-found: error
+          retention-days: 7
